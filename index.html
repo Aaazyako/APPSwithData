@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>🚛 Dump Truck QR Scanner</title>
+
+  <style>
+    body, html {
+      margin: 0; padding: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #F4F9FF; color: #2C2C2C; height: 100%;
+    }
+    .container { width: 100%; padding: 15px; display: flex; flex-direction: column; align-items: center; }
+    .card {
+      width: 100%; max-width: 420px;
+      background: #FFF; border-radius: 12px; padding: 20px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5); border-top: 6px solid #2196F3;
+    }
+    h2 { margin-top: 0; text-align: center; font-size: 22px; color: #f7c600; }
+    input {
+      width: calc(100% - 20px); padding: 10px; margin-bottom: 10px;
+      border: 1px solid #555; border-radius: 8px;
+      background: #e9e9e9; color: #111; font-size: 16px; box-sizing: border-box;
+    }
+    button {
+      width: 100%; padding: 14px; border: none; border-radius: 8px;
+      background: #2196F3; color: #111; font-size: 18px;
+      font-weight: bold; cursor: pointer; text-transform: uppercase;
+    }
+    button:hover { background: #1976D2; }
+    .error { color: #ff4c4c; margin-top: 10px; display: none; font-size: 14px; }
+    #scannerPage { display: none; flex-direction: column; align-items: center; width: 100%; }
+    header {
+      width: 100%; background: #2196F3; color: #FFF; padding: 15px;
+      text-align: center; font-size: 20px; font-weight: bold;
+      border-radius: 8px; border-bottom: 4px solid #1565C0; letter-spacing: 1px;
+    }
+    .user-info { margin-top: 12px; font-size: 16px; color: #333; }
+    .video-container {
+      position: relative; width: 100%; max-width: 420px; border-radius: 12px;
+      overflow: hidden; margin-top: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.7);
+      border: 3px solid #2196F3;
+    }
+    video { width: 100%; display: block; background: #000; }
+    .scan-area {
+      position: absolute; top: 50%; left: 50%;
+      width: 70%; height: 50%; border: 2px dashed #1976D2;
+      border-radius: 8px; transform: translate(-50%, -50%); pointer-events: none;
+    }
+    #status { margin: 15px 0; font-size: 18px; font-weight: bold; color: #f7c600; }
+    .controls { margin: 15px 0; width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 10px; }
+    .controls button { background: #1565C0; color: #fff; }
+    .controls button:hover { background: #0D47A1; }
+    .modal {
+      display: none; position: fixed; z-index: 1000;
+      left: 0; top: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.7); align-items: center; justify-content: center;
+    }
+    .modal-content {
+      background: #FFF; border: 3px solid #2196F3; border-radius: 12px;
+      padding: 20px; width: 90%; max-width: 800px; max-height: 80%;
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    .modal-content h3 { margin-top: 0; color: #f7c600; text-align: center; }
+    .close { align-self: flex-end; font-size: 20px; cursor: pointer; color: #f7c600; margin-bottom: 10px; }
+    .table-wrapper { flex: 1; overflow-y: auto; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 16px; background: white; }
+    th, td { padding: 12px; border-bottom: 1px solid #ddd; text-align: left; }
+    th { background: #E3F2FD; color: #1565C0; position: sticky; top: 0; }
+    tr.completed { background: #E8F5E9; color: #2E7D32; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Login -->
+    <div id="loginPage" class="card">
+      <h2>🔐 Login</h2>
+      <input id="username" type="text" placeholder="Username" />
+      <input id="password" type="password" placeholder="Password" />
+      <button id="loginBtn">Login</button>
+      <div id="loginError" class="error">❌ Username atau Password salah</div>
+    </div>
+
+    <!-- Scanner -->
+    <div id="scannerPage">
+      <header>🚛 Dump Truck QR Scanner</header>
+      <div class="user-info">👤 Login sebagai: <b id="userInfo"></b></div>
+      <div class="controls">
+        <button id="toggleCameraBtn">📷 Matikan Kamera</button>
+        <button id="openDashboardBtn">📋 Lihat Data Scan</button>
+      </div>
+      <div class="video-container">
+        <video id="video" autoplay playsinline></video>
+        <div class="scan-area"></div>
+      </div>
+      <div id="status">Arahkan kamera ke QR Code...</div>
+    </div>
+  </div>
+
+  <!-- Dashboard -->
+  <div id="dashboardModal" class="modal">
+    <div class="modal-content">
+      <span class="close" id="closeDashboard">❌</span>
+      <h3>📋 Data Scan</h3>
+      <div class="table-wrapper">
+        <table id="dataTable">
+          <thead><tr><th>Kode QR</th><th>Waktu Masuk</th><th>Waktu Selesai</th><th>Bagian</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="canvas" hidden></canvas>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr/dist/jsQR.js"></script>
+  <script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwhLgddqe0KCtxWhMIpzbmnlB8sVlOg7oahISjDIHkbS69yGjg7bmSUFR3iqII7cf4Wag/exec";
+
+    let currentUser = null;
+    const loginBtn = document.getElementById("loginBtn");
+    const loginError = document.getElementById("loginError");
+    const userInfoEl = document.getElementById("userInfo");
+    const statusEl = document.getElementById("status");
+    const tableBody = document.querySelector("#dataTable tbody");
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    let scanning = false, cameraStream = null, cameraOn = true;
+    const SCAN_DELAY = 30000;
+    const scannedData = {};
+
+    // === LOGIN ===
+    loginBtn.addEventListener("click", login);
+    async function login() {
+      loginError.style.display = "none";
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value.trim();
+      const res = await fetch(WEB_APP_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "login", username, password })
+      });
+      const result = await res.json();
+      if (result.success) {
+        currentUser = { username, bagian: result.bagian };
+        document.getElementById("loginPage").style.display = "none";
+        document.getElementById("scannerPage").style.display = "flex";
+        userInfoEl.textContent = username + " (" + result.bagian + ")";
+        startScanner();
+      } else {
+        loginError.style.display = "block";
+        statusEl.innerText = "❌ Login gagal";
+      }
+    }
+
+    // === CAMERA ===
+    function startScanner() {
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+        .then(stream => { cameraStream = stream; video.srcObject = stream; video.play(); scanning = true; scanLoop(); })
+        .catch(err => { statusEl.innerText = "❌ Kamera tidak bisa diakses"; console.error(err); });
+    }
+    function stopScanner() { if (cameraStream) cameraStream.getTracks().forEach(t => t.stop()); scanning = false; }
+    document.getElementById("toggleCameraBtn").addEventListener("click", () => {
+      if (cameraOn) { stopScanner(); statusEl.innerText = "⚠️ Kamera dimatikan"; document.getElementById("toggleCameraBtn").textContent = "📷 Nyalakan Kamera"; }
+      else { startScanner(); statusEl.innerText = "✅ Kamera aktif"; document.getElementById("toggleCameraBtn").textContent = "📷 Matikan Kamera"; }
+      cameraOn = !cameraOn;
+    });
+
+    function scanLoop() {
+      if (!scanning) return;
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imageData.data, imageData.width, imageData.height);
+        if (code) { addData(code.data); scanning = false; setTimeout(() => { scanning = true; scanLoop(); }, SCAN_DELAY); return; }
+      }
+      requestAnimationFrame(scanLoop);
+    }
+
+    // === HANDLE DATA SCAN ===
+    async function addData(qrCode) {
+      const waktu = new Date().toLocaleString();
+      if (!scannedData[qrCode]) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${qrCode}</td><td>${waktu}</td><td>-</td><td>${currentUser.bagian}</td>`;
+        tableBody.prepend(tr);
+        scannedData[qrCode] = { row: tr, count: 1, waktuMasuk: waktu };
+        statusEl.innerText = "✅ QR " + qrCode + " berhasil masuk.";
+        await fetch(WEB_APP_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "saveNew", qrCode, waktuMasuk: waktu, waktuSelesai: "-", bagian: currentUser.bagian }) });
+      } else if (scannedData[qrCode].count === 1) {
+        const tr = scannedData[qrCode].row; tr.cells[2].textContent = waktu; tr.classList.add("completed"); scannedData[qrCode].count = 2;
+        statusEl.innerText = "✅ QR " + qrCode + " selesai diproses.";
+        await fetch(WEB_APP_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", qrCode, waktuMasuk: scannedData[qrCode].waktuMasuk, waktuSelesai: waktu, bagian: currentUser.bagian }) });
+      } else {
+        statusEl.innerText = "⚠️ QR " + qrCode + " sudah 2x discan.";
+      }
+    }
+
+    // === DASHBOARD ===
+    document.getElementById("openDashboardBtn").addEventListener("click", () => { document.getElementById("dashboardModal").style.display = "flex"; });
+    document.getElementById("closeDashboard").addEventListener("click", () => { document.getElementById("dashboardModal").style.display = "none"; });
+  </script>
+</body>
+</html>
